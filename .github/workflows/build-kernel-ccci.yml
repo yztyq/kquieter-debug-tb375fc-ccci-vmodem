@@ -53,29 +53,27 @@ jobs:
           grep -n -E 'CCCI|CCMNI' "$DEF" || true
           cp "$DEF" "$GITHUB_WORKSPACE/defconfig-used.txt"
 
-      - name: 把 md_force_probe 注入内核树（跟着 dist 一起编成 .ko）
+      - name: 把 md_force_probe 注入内核主树 drivers/misc
         run: |
           set -e
-          SRC=Kernel-6.1.78/kernel/kernel_device_modules-6.1
-          mkdir -p "$SRC/drivers/misc"
-          if [ ! -f "$SRC/drivers/misc/Makefile" ]; then
-            printf 'obj-y += md_force_probe/\n' > "$SRC/drivers/misc/Makefile"
-            echo 'obj-y += misc/' >> "$SRC/drivers/Makefile"
+          KSRC=Kernel-6.1.78/kernel/kernel-6.1
+          DST="$KSRC/drivers/misc/md_force_probe"
+          mkdir -p "$DST"
+          cp "$GITHUB_WORKSPACE/md_force_probe/md_force_probe.c" "$DST/md_force_probe.c"
+          printf 'obj-m += md_force_probe.o\n' > "$DST/Makefile"
+          touch "$KSRC/drivers/misc/Kconfig"
+          if ! grep -q 'md_force_probe' "$KSRC/drivers/misc/Makefile"; then
+            echo 'obj-m += md_force_probe/' >> "$KSRC/drivers/misc/Makefile"
           fi
-          mkdir -p "$SRC/drivers/misc/md_force_probe"
-          cp "$GITHUB_WORKSPACE/md_force_probe/md_force_probe.c" "$SRC/drivers/misc/md_force_probe/"
-          printf 'obj-m += md_force_probe.o\n' > "$SRC/drivers/misc/md_force_probe/Makefile"
-          if ! grep -q 'md_force_probe' "$SRC/drivers/misc/Makefile"; then
-            echo 'obj-m += md_force_probe/' >> "$SRC/drivers/misc/Makefile"
-          fi
-          tail -5 "$SRC/drivers/misc/Makefile"
+          ls -l "$DST"
+          tail -4 "$KSRC/drivers/misc/Makefile"
 
       - name: 编译内核 + vendor 模块
         run: |
           set -e
           cd Kernel-6.1.78
           chmod +x Kernel_build.sh
-          ./Kernel_build.sh 2>&1 | tail -n 200
+          ./Kernel_build.sh 2>&1 | tail -n 250
 
       - name: 收集产物
         run: |
@@ -87,15 +85,24 @@ jobs:
           cp -v "$OUT/out/target/product/generic/obj/kernel/gki_kernel/kernel-6.1/vmlinux" artifacts/vmlinux || true
           cp -v "$OUT/log/Build_log.txt" artifacts/Build_log.txt || true
           if [ -d "$OUT/out/target/product/generic/obj/kernel/dist" ]; then
-            tar -czf artifacts/kernel_dist.tar.gz -C "$OUT/out/target/product/generic/obj/kernel/dist" .
+            tar -czf artifacts/kernel_dist.tar.gz -C "$OUT/out/target/product/generic/obj/kernel/dist" . || true
           fi
+          find "$OUT/out" -name 'md_force_probe.ko' -print -exec cp -v {} artifacts/ \; || true
           find "$OUT/out" -name 'Image.lz4' -o -name '*.ko' | head -20 > artifacts/filelist.txt || true
+          modinfo artifacts/md_force_probe.ko || true
           du -sh artifacts/* 2>/dev/null || true
           ls -la artifacts
 
-      - name: 上传产物
+      - name: 上传整套产物
         uses: actions/upload-artifact@v4
         with:
           name: kernel-6.1.78-ccci
           path: artifacts/*
+          if-no-files-found: warn
+
+      - name: 单独上传 md_force_probe.ko
+        uses: actions/upload-artifact@v4
+        with:
+          name: md-probe-ko
+          path: artifacts/md_force_probe.ko
           if-no-files-found: warn
