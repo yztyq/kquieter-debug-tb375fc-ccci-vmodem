@@ -1,0 +1,61 @@
+name: inspect-dts
+
+on:
+  workflow_dispatch:
+
+jobs:
+  inspect:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 60
+
+    steps:
+      - name: 检出本仓库
+        uses: actions/checkout@v4
+
+      - name: 安装工具
+        run: sudo apt-get update && sudo apt-get install -y unzip device-tree-compiler
+
+      - name: 下载官方内核包 Kernel-6.1.78
+        run: |
+          set -e
+          URL="https://github.com/MotorolaMobilityLLC/MotoTablets/releases/download/Kernel-6.1.78/Kernel-6.1.78.zip"
+          curl -L --retry 5 --retry-delay 5 -o Kernel-6.1.78.zip "$URL"
+          unzip -q Kernel-6.1.78.zip
+          ls
+
+      - name: 定位 DTS 目录
+        run: |
+          set -e
+          K=Kernel-6.1.78
+          echo "== 顶层 =="; ls "$K" | head -40
+          echo "== dts 目录候选 =="
+          find "$K" -type d -name dts 2>/dev/null | head -20
+          echo "== 名字带 mt6897 / 6897 / p98300 的文件 =="
+          find "$K" \( -iname '*6897*' -o -iname '*p98300*' -o -iname '*tb375*' \) 2>/dev/null | head -60
+
+      - name: grep mddriver / vmodem
+        run: |
+          set -e
+          K=Kernel-6.1.78
+          echo "== 含 mddriver 的文件 =="
+          grep -rl "mddriver" "$K" --include=*.dts --include=*.dtsi 2>/dev/null | head -40
+          echo "== 含 md-vmodem 的文件 =="
+          grep -rl "md-vmodem" "$K" --include=*.dts --include=*.dtsi 2>/dev/null | head -40
+          echo "== 含 vmodem 的文件 =="
+          grep -rl "vmodem" "$K" --include=*.dts --include=*.dtsi 2>/dev/null | head -40
+
+      - name: 打印 mddriver 节点全文
+        run: |
+          K=Kernel-6.1.78
+          for f in $(grep -rl "mddriver" "$K" --include=*.dts --include=*.dtsi 2>/dev/null | head -10); do
+            echo "=================== $f"
+            grep -n -A 45 "mddriver@\|mddriver {" "$f" | head -120
+          done
+
+      - name: 看构建脚本是否产出 dtbo
+        run: |
+          K=Kernel-6.1.78
+          echo "== Kernel_build.sh 里与 dtbo/dtb 相关的行 =="
+          grep -n -iE "dtbo|dtb|dtboimg|mkdtbo" "$K/Kernel_build.sh" 2>/dev/null | head -40
+          echo "== 设备树 Makefile 里的 dtbo 目标 =="
+          find "$K" -name Makefile -path '*dts*' 2>/dev/null | head -10 | while read m; do echo "--- $m"; grep -n -iE "dtbo|dtb" "$m" | head -10; done
