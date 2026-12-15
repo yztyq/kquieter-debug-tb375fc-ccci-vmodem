@@ -41,3 +41,26 @@ Actions → `build-kernel-ccci` → Run workflow。产物在 artifact `kernel-6.
 - 官方包是 6.1.78 基线，本机跑的是 `6.1.183-aphelion-v1.7.0+`，模块 vermagic 与 CRC 对不上时不能直接热装；要么刷同源 Image，要么只取模块并按需做 vermagic 处理。
 - `md-vmodem` 依赖 `md-vmodem-supply` / `md-vsram` / `md-vdigrf` 三路 regulator，DT 里若缺 phandle，probe 会 defer。
 - 一切改动都在 boot / vendor_dlkm，出错可用 v56 线刷包回滚。
+
+## 2026-12-15 关键进展：真凶是 bootloader（LK）把节点关了
+
+实机核对（v67/v68 系统，slot `_a`，`ro.boot.version=WiFi`、`ro.boot.boardid=P98300FA2`、`md_sec` 全零）：
+
+| 来源 | mddriver 状态 | 说明 |
+| --- | --- | --- |
+| `vendor_boot_a` 内的 DTB（0x372e040，411836 字节） | `status = "okay"`、`mdhif-type=<6>`（vmodem） | 出厂 DT 本来就是 vmodem 形态 |
+| `dtbo_a`（1 个 entry，191097 字节） | 只加了 `ref-args = "md_disable"` | 没有改 status |
+| 运行时 `/sys/firmware/fdt`（613698 字节） | `status = <0x64697361 0x626c6564>`（"disabled" 的 cell 写法）+ `ref-args=md_disable` + `ccci,modem_info_v2` + `md1_ccb_*` | 多出来的属性 `lk_a.img` 里都有字符串，而 vendor_boot/dtbo 里没有 → **是 LK 在交给内核前补的** |
+
+后果：`of_platform_populate()` 直接跳过该节点 → `/sys/bus/platform/devices/` 里没有 `mddriver` →
+`ccci_md_all` 即使 insmod 成功也无设备可绑 → 永远没有 `/dev/ttyCMIPC0`（`lsmod` 里 8 个模块全在，`ci` 但无 tty）。
+
+因此改 DTS / 重编 dtbo 都没用（LK 每次开机都会覆盖），正确做法是在内核侧把节点「救回来」：
+
+```
+md_force_probe.ko  ->  改写 /soc/mddriver/status 为 "okay"
+                    ->  of_fwnode_handle(node) + platform_device_register_full(name="ccci_md_all")
+                    ->  之后按顺序 insmod ccci_* 才会真正 probe
+```
+
+`md_force_probe/` 即该模块源码，CI workflow `build-md-force` 负责编译出 `.ko`。
