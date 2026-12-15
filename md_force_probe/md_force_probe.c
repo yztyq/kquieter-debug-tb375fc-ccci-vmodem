@@ -69,6 +69,15 @@ static int __init md_force_probe_init(void)
 		return ret;
 	}
 
+	/*
+	 * platform_device_register_full() 只会带上 fwnode，dev->of_node 仍是 NULL；
+	 * 而 platform bus 的 of_driver_match_device() 看的是 dev->of_node，
+	 * 所以这里补上 of_node 再重新触发一次驱动匹配。
+	 */
+	md_force_pdev->dev.of_node = of_node_get(np);
+	ret = device_attach(&md_force_pdev->dev);
+	pr_info("md_force: device_attach -> %d (1=已绑定, 0=暂时无驱动)\n", ret);
+
 	pr_info("md_force: platform device registered as %s\n",
 		dev_name(&md_force_pdev->dev));
 	return 0;
