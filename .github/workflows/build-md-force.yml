@@ -1,0 +1,55 @@
+name: build-md-force
+
+on:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 300
+
+    steps:
+      - name: 检出本仓库
+        uses: actions/checkout@v4
+
+      - name: 安装编译依赖
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential bc bison flex libssl-dev \
+            python3 rsync zip unzip cpio libelf-dev device-tree-compiler \
+            libncurses-dev python-is-python3
+
+      - name: 下载官方内核包 Kernel-6.1.78
+        run: |
+          set -e
+          curl -L --retry 5 --retry-delay 5 \
+            -o Kernel-6.1.78.zip \
+            "https://github.com/MotorolaMobilityLLC/MotoTablets/releases/download/Kernel-6.1.78/Kernel-6.1.78.zip"
+          unzip -q Kernel-6.1.78.zip
+
+      - name: 编译内核（产出 Module.symvers 供外部模块使用）
+        run: |
+          set -e
+          cd Kernel-6.1.78
+          chmod +x Kernel_build.sh
+          ./Kernel_build.sh 2>&1 | tail -n 150
+
+      - name: 编译 md_force_probe.ko
+        run: |
+          set -e
+          SYMV=$(find Kernel-6.1.78 -name Module.symvers | head -1)
+          echo "Module.symvers: $SYMV"
+          KD=$(dirname "$SYMV")
+          echo "kernel dir: $KD"
+          CLANG_BIN=$(ls -d Kernel-6.1.78/prebuilts/clang/host/linux-x86/*/bin 2>/dev/null | head -1 || true)
+          echo "clang bin: $CLANG_BIN"
+          if [ -n "$CLANG_BIN" ]; then export PATH="$PWD/$CLANG_BIN:$PATH"; fi
+          make -C "$KD" ARCH=arm64 LLVM=1 M="$GITHUB_WORKSPACE/md_force_probe" modules 2>&1 | tail -n 80
+          find "$GITHUB_WORKSPACE/md_force_probe" -name '*.ko' -ls
+
+      - name: 上传产物
+        uses: actions/upload-artifact@v4
+        with:
+          name: md-force-ko
+          path: md_force_probe/*.ko
+          if-no-files-found: error
