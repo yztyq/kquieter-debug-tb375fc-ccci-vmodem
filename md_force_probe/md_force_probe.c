@@ -37,23 +37,23 @@ static int __init md_force_probe_init(void)
 
 	np = of_find_node_by_name(NULL, "mddriver");
 	if (!np) {
-		pr_err("md_force: /soc/mddriver not found in DT\n");
+		printk(KERN_ERR "md_force: /soc/mddriver not found in DT\n");
 		return -ENODEV;
 	}
-	pr_info("md_force: found node %pOF\n", np);
+	printk(KERN_INFO "md_force: found node %pOF\n", np);
 
 	pp = of_find_property(np, "status", NULL);
 	if (pp && pp->value && pp->length >= 4) {
-		pr_info("md_force: status len=%u, value=%*phN\n",
+		printk(KERN_INFO "md_force: status len=%u, value=%*phN\n",
 			pp->length, (int)pp->length, pp->value);
 		memset(pp->value, 0, pp->length);
 		strcpy((char *)pp->value, "okay");
-		pr_info("md_force: status rewritten to okay\n");
+		printk(KERN_INFO "md_force: status rewritten to okay\n");
 	} else {
-		pr_warn("md_force: no status property, skip rewrite\n");
+		printk(KERN_WARNING "md_force: no status property, skip rewrite\n");
 	}
 
-	pr_info("md_force: of_device_is_available=%d\n", of_device_is_available(np));
+	printk(KERN_INFO "md_force: of_device_is_available=%d\n", of_device_is_available(np));
 
 	memset(&pdevinfo, 0, sizeof(pdevinfo));
 	pdevinfo.name = "ccci_md_all";
@@ -64,7 +64,7 @@ static int __init md_force_probe_init(void)
 	md_force_pdev = platform_device_register_full(&pdevinfo);
 	if (IS_ERR(md_force_pdev)) {
 		ret = PTR_ERR(md_force_pdev);
-		pr_err("md_force: register platform device failed: %d\n", ret);
+		printk(KERN_ERR "md_force: register platform device failed: %d\n", ret);
 		md_force_pdev = NULL;
 		return ret;
 	}
@@ -76,9 +76,9 @@ static int __init md_force_probe_init(void)
 	 */
 	md_force_pdev->dev.of_node = of_node_get(np);
 	ret = device_attach(&md_force_pdev->dev);
-	pr_info("md_force: device_attach -> %d (1=已绑定, 0=暂时无驱动)\n", ret);
+	printk(KERN_INFO "md_force: device_attach -> %d (1=已绑定, 0=暂时无驱动)\n", ret);
 
-	pr_info("md_force: platform device registered as %s\n",
+	printk(KERN_INFO "md_force: platform device registered as %s\n",
 		dev_name(&md_force_pdev->dev));
 	return 0;
 }
@@ -87,7 +87,7 @@ static void __exit md_force_probe_exit(void)
 {
 	if (md_force_pdev)
 		platform_device_unregister(md_force_pdev);
-	pr_info("md_force: unloaded\n");
+	printk(KERN_INFO "md_force: unloaded\n");
 }
 
 module_init(md_force_probe_init);
