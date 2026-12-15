@@ -53,6 +53,23 @@ jobs:
           grep -n -E 'CCCI|CCMNI' "$DEF" || true
           cp "$DEF" "$GITHUB_WORKSPACE/defconfig-used.txt"
 
+      - name: 把 md_force_probe 注入内核树（跟着 dist 一起编成 .ko）
+        run: |
+          set -e
+          SRC=Kernel-6.1.78/kernel/kernel_device_modules-6.1
+          mkdir -p "$SRC/drivers/misc"
+          if [ ! -f "$SRC/drivers/misc/Makefile" ]; then
+            printf 'obj-y += md_force_probe/\n' > "$SRC/drivers/misc/Makefile"
+            echo 'obj-y += misc/' >> "$SRC/drivers/Makefile"
+          fi
+          mkdir -p "$SRC/drivers/misc/md_force_probe"
+          cp "$GITHUB_WORKSPACE/md_force_probe/md_force_probe.c" "$SRC/drivers/misc/md_force_probe/"
+          printf 'obj-m += md_force_probe.o\n' > "$SRC/drivers/misc/md_force_probe/Makefile"
+          if ! grep -q 'md_force_probe' "$SRC/drivers/misc/Makefile"; then
+            echo 'obj-m += md_force_probe/' >> "$SRC/drivers/misc/Makefile"
+          fi
+          tail -5 "$SRC/drivers/misc/Makefile"
+
       - name: 编译内核 + vendor 模块
         run: |
           set -e
