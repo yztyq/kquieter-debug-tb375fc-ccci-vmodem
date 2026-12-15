@@ -1,0 +1,84 @@
+name: build-kernel-ccci
+
+on:
+  workflow_dispatch:
+    inputs:
+      enable_ccif:
+        description: '把 CONFIG_MTK_ECCCI_CCIF 打开（默认 m）'
+        required: false
+        default: 'true'
+      enable_debug_log:
+        description: '打开 CONFIG_MTK_ECCCI_DEBUG_LOG（内核日志更啰嗦）'
+        required: false
+        default: 'true'
+
+jobs:
+  build:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 300
+
+    steps:
+      - name: 检出本仓库
+        uses: actions/checkout@v4
+
+      - name: 安装编译依赖
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential bc bison flex libssl-dev \
+            python3 rsync zip unzip cpio libelf-dev device-tree-compiler \
+            libncurses-dev python-is-python3
+
+      - name: 下载官方内核包 Kernel-6.1.78
+        run: |
+          set -e
+          URL="https://github.com/MotorolaMobilityLLC/MotoTablets/releases/download/Kernel-6.1.78/Kernel-6.1.78.zip"
+          curl -L --retry 5 --retry-delay 5 -o Kernel-6.1.78.zip "$URL"
+          ls -lh Kernel-6.1.78.zip
+          unzip -q Kernel-6.1.78.zip
+          ls
+
+      - name: 打配置补丁（打开 CCCI/CCIF）
+        run: |
+          set -e
+          DEF="Kernel-6.1.78/kernel/kernel_device_modules-6.1/arch/arm64/configs/mgk_64_k61_defconfig"
+          echo "== 原始相关行 =="
+          grep -n -E 'CCCI|CCMNI' "$DEF" || true
+          if [ "${{ github.event.inputs.enable_ccif }}" = "true" ]; then
+            echo "CONFIG_MTK_ECCCI_CCIF=m" >> "$DEF"
+          fi
+          if [ "${{ github.event.inputs.enable_debug_log }}" = "true" ]; then
+            echo "CONFIG_MTK_ECCCI_DEBUG_LOG=y" >> "$DEF"
+          fi
+          echo "== 打完补丁后 =="
+          grep -n -E 'CCCI|CCMNI' "$DEF" || true
+          cp "$DEF" "$GITHUB_WORKSPACE/defconfig-used.txt"
+
+      - name: 编译内核 + vendor 模块
+        run: |
+          set -e
+          cd Kernel-6.1.78
+          chmod +x Kernel_build.sh
+          ./Kernel_build.sh 2>&1 | tail -n 200
+
+      - name: 收集产物
+        run: |
+          set -e
+          OUT=Kernel-6.1.78
+          mkdir -p artifacts
+          cp -v "$OUT/out/target/product/generic/obj/kernel/gki_kernel/kernel-6.1/arch/arm64/boot/Image" artifacts/Image || true
+          cp -v "$OUT/dist_out/Image" artifacts/Image_dist || true
+          cp -v "$OUT/out/target/product/generic/obj/kernel/gki_kernel/kernel-6.1/vmlinux" artifacts/vmlinux || true
+          cp -v "$OUT/log/Build_log.txt" artifacts/Build_log.txt || true
+          if [ -d "$OUT/out/target/product/generic/obj/kernel/dist" ]; then
+            tar -czf artifacts/kernel_dist.tar.gz -C "$OUT/out/target/product/generic/obj/kernel/dist" .
+          fi
+          find "$OUT/out" -name 'Image.lz4' -o -name '*.ko' | head -20 > artifacts/filelist.txt || true
+          du -sh artifacts/* 2>/dev/null || true
+          ls -la artifacts
+
+      - name: 上传产物
+        uses: actions/upload-artifact@v4
+        with:
+          name: kernel-6.1.78-ccci
+          path: artifacts/*
+          if-no-files-found: warn
