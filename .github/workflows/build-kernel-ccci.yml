@@ -50,9 +50,18 @@ jobs:
             echo "CONFIG_MTK_ECCCI_DEBUG_LOG=y" >> "$DEF"
           fi
           # 对齐设备 6.1.183-aphelion 配置：关闭会产生未导出符号的 debug 选项
+          # 注意：Kernel_build.sh 之后还会合并 userdebug.config，会把这三项重新打开，
+          # 所以必须同时从所有 config fragments 里删掉它们。
           echo "# CONFIG_DYNAMIC_DEBUG is not set" >> "$DEF"
           echo "# CONFIG_DEBUG_PREEMPT is not set" >> "$DEF"
           echo "# CONFIG_DEBUG_ATOMIC_SLEEP is not set" >> "$DEF"
+          CFGDIR="Kernel-6.1.78/kernel/kernel_device_modules-6.1/kernel/configs"
+          for f in "$CFGDIR"/*.config; do
+            echo "== sanitize $f"
+            sed -i -E '/^(# )?CONFIG_(DYNAMIC_DEBUG|DEBUG_PREEMPT|DEBUG_ATOMIC_SLEEP)( is not set|=)/d' "$f"
+            grep -n -E 'DYNAMIC_DEBUG|DEBUG_PREEMPT|DEBUG_ATOMIC_SLEEP' "$f" || true
+          done
+          cp "$CFGDIR/userdebug.config" "$GITHUB_WORKSPACE/userdebug-used.config" || true
           echo "== 打完补丁后 =="
           grep -n -E 'CCCI|CCMNI' "$DEF" || true
           cp "$DEF" "$GITHUB_WORKSPACE/defconfig-used.txt"
@@ -80,6 +89,25 @@ jobs:
           chmod +x Kernel_build.sh
           ./Kernel_build.sh 2>&1 | tail -n 250
 
+      - name: 校验 CCCI 模块符号（失败则阻断）
+        run: |
+          set -e
+          KO=$(find Kernel-6.1.78/out -name 'ccci_util_lib.ko' | head -n1)
+          echo "ko=$KO"
+          modinfo "$KO" | grep -E '^(vermagic|depends):' || true
+          if modprobe --dump-modversions "$KO" | grep -E 'dynamic_no_printk|debug_smp_processor_id|__might_sleep|__might_fault|preempt_count_add|preempt_count_sub'; then
+            echo "BAD_SYMBOLS_STILL_PRESENT"; exit 1
+          fi
+          echo "CCCI_UTIL_LIB_SYMBOLS_OK"
+          for n in ccci_md_all ccci_auxadc ccci_ccif ccci_cldma ccci_dpmaif ccci_fsm_scp ccmni; do
+            f=$(find Kernel-6.1.78/out -name "$n.ko" | head -n1)
+            [ -n "$f" ] || continue
+            echo "=== $n"
+            if modprobe --dump-modversions "$f" | grep -E 'dynamic_no_printk|debug_smp_processor_id|__might_sleep|__might_fault|preempt_count_add|preempt_count_sub'; then
+              echo "BAD_SYMBOLS in $n"; exit 1
+            fi
+          done
+          echo "ALL_CCCI_SYMBOLS_OK"
       - name: 收集产物
         run: |
           set -e
