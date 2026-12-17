@@ -1,0 +1,81 @@
+name: build-vnet
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'oplus_network_vnet/**'
+      - '.github/workflows/build-vnet.yml'
+
+jobs:
+  build:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 300
+
+    steps:
+      - name: 检出本仓库
+        uses: actions/checkout@v4
+
+      - name: 释放磁盘空间
+        run: |
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/lib/android \
+            /opt/hostedtoolcache/CodeQL /usr/share/swift /usr/local/share/boost || true
+          df -h /
+
+      - name: 安装编译依赖与 clang-17
+        run: |
+          set -e
+          sudo apt-get update
+          sudo apt-get install -y build-essential bc bison flex libssl-dev libelf-dev \
+            python3 rsync zip unzip cpio device-tree-compiler libncurses-dev \
+            python-is-python3 dwarves lz4 git wget gnupg ca-certificates
+          wget -qO- https://apt.llvm.org/llvm-snapshot.gpg.key | sudo tee /etc/apt/trusted.gpg.d/llvm.asc >/dev/null
+          sudo add-apt-repository -y "deb http://apt.llvm.org/jammy/ llvm-toolchain-jammy-17 main"
+          sudo apt-get update
+          sudo apt-get install -y clang-17 lld-17 llvm-17
+          clang-17 --version
+          ld.lld-17 --version
+          pahole --version
+
+      - name: 拉取联想 TB375FC 6.1 内核源码
+        run: |
+          set -e
+          git clone --depth=1 https://github.com/kquieter-debug/Android_kernel_source_TB375FC.git ksrc
+          cd ksrc
+          git log -1 --oneline
+          grep -E '^(VERSION|PATCHLEVEL|SUBLEVEL|EXTRAVERSION) *=' Makefile | head -4
+
+      - name: gki_defconfig
+        run: |
+          make -C ksrc O="$PWD/kout" ARCH=arm64 LLVM=-17 gki_defconfig
+
+      - name: 编译内核（产出 vmlinux / Module.symvers，供外部模块 CRC 使用）
+        run: |
+          set -o pipefail
+          make -C ksrc O="$PWD/kout" ARCH=arm64 LLVM=-17 -j"$(nproc)" modules 2>&1 | tee kbuild.log | tail -n 120
+          ls -la kout/Module.symvers kout/vmlinux
+
+      - name: 编译 oplus_network_vnet.ko
+        run: |
+          set -o pipefail
+          make -C ksrc O="$PWD/kout" ARCH=arm64 LLVM=-17 M="$GITHUB_WORKSPACE/oplus_network_vnet" modules 2>&1 | tee modbuild.log | tail -n 120
+          ls -la oplus_network_vnet/
+          modinfo oplus_network_vnet/oplus_network_vnet.ko || true
+          md5sum oplus_network_vnet/oplus_network_vnet.ko
+
+      - name: 上传 ko
+        uses: actions/upload-artifact@v4
+        with:
+          name: oplus_network_vnet-ko
+          path: oplus_network_vnet/*.ko
+          if-no-files-found: error
+
+      - name: 上传构建日志（失败排查用）
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: build-logs
+          path: |
+            kbuild.log
+            modbuild.log
+          if-no-files-found: ignore
