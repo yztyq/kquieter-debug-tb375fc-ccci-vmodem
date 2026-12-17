@@ -21,6 +21,7 @@
 #include <linux/dma-mapping.h>
 #include <linux/string.h>
 #include <linux/mm.h>
+#include <linux/pm.h>
 
 static bool rewrite_status = true;
 static bool reg_device = true;
@@ -31,6 +32,28 @@ module_param(rewrite_status, bool, 0644);
 module_param(reg_device, bool, 0644);
 module_param(do_attach, bool, 0644);
 module_param(force_id, int, 0644);
+
+static int md_force_pm_runtime_suspend(struct device *dev)
+{
+	return 0;
+}
+
+static int md_force_pm_runtime_resume(struct device *dev)
+{
+	return 0;
+}
+
+/*
+ * 空 PM domain：占住 dev->pm_domain，让 platform_probe() 的
+ * dev_pm_domain_attach(_dev, true) 直接返回 0，不再去 power_on
+ * mddriver 节点上的 md 电源域（WiFi 机型上该域上电失败会触发重启）。
+ */
+static struct dev_pm_domain md_force_dummy_pm = {
+	.ops = {
+		.runtime_suspend = md_force_pm_runtime_suspend,
+		.runtime_resume = md_force_pm_runtime_resume,
+	},
+};
 
 static struct platform_device *md_force_pdev;
 
@@ -99,6 +122,7 @@ static int __init md_force_probe_init(void)
 		       dev_name(&md_force_pdev->dev),
 		       md_force_pdev->dev.of_node != NULL);
 
+		md_force_pdev->dev.pm_domain = &md_force_dummy_pm;
 		md_force_pdev->dev.of_node = of_node_get(np);
 		printk(KERN_INFO "md_force: of_node patched, awaiting ccci_md_all\n");
 
