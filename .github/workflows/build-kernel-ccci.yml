@@ -55,11 +55,12 @@ jobs:
           echo "# CONFIG_DYNAMIC_DEBUG is not set" >> "$DEF"
           echo "# CONFIG_DEBUG_PREEMPT is not set" >> "$DEF"
           echo "# CONFIG_DEBUG_ATOMIC_SLEEP is not set" >> "$DEF"
+          echo "# CONFIG_MTK_PRINTK_DEBUG is not set" >> "$DEF"
           CFGDIR="Kernel-6.1.78/kernel/kernel_device_modules-6.1/kernel/configs"
           for f in "$CFGDIR"/*.config; do
             echo "== sanitize $f"
-            sed -i -E '/^(# )?CONFIG_(DYNAMIC_DEBUG|DEBUG_PREEMPT|DEBUG_ATOMIC_SLEEP)( is not set|=)/d' "$f"
-            grep -n -E 'DYNAMIC_DEBUG|DEBUG_PREEMPT|DEBUG_ATOMIC_SLEEP' "$f" || true
+            sed -i -E '/^(# )?CONFIG_(DYNAMIC_DEBUG|DEBUG_PREEMPT|DEBUG_ATOMIC_SLEEP|MTK_PRINTK_DEBUG)( is not set|=)/d' "$f"
+            grep -n -E 'DYNAMIC_DEBUG|DEBUG_PREEMPT|DEBUG_ATOMIC_SLEEP|MTK_PRINTK_DEBUG' "$f" || true
           done
           cp "$CFGDIR/userdebug.config" "$GITHUB_WORKSPACE/userdebug-used.config" || true
           echo "== 打完补丁后 =="
