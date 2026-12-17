@@ -49,6 +49,10 @@ jobs:
           if [ "${{ github.event.inputs.enable_debug_log }}" = "true" ]; then
             echo "CONFIG_MTK_ECCCI_DEBUG_LOG=y" >> "$DEF"
           fi
+          # 对齐设备 6.1.183-aphelion 配置：关闭会产生未导出符号的 debug 选项
+          echo "# CONFIG_DYNAMIC_DEBUG is not set" >> "$DEF"
+          echo "# CONFIG_DEBUG_PREEMPT is not set" >> "$DEF"
+          echo "# CONFIG_DEBUG_ATOMIC_SLEEP is not set" >> "$DEF"
           echo "== 打完补丁后 =="
           grep -n -E 'CCCI|CCMNI' "$DEF" || true
           cp "$DEF" "$GITHUB_WORKSPACE/defconfig-used.txt"
@@ -60,6 +64,7 @@ jobs:
           DST="$KSRC/drivers/misc/md_force_probe"
           mkdir -p "$DST"
           cp "$GITHUB_WORKSPACE/md_force_probe/md_force_probe.c" "$DST/md_force_probe.c"
+          sed -i 's/static bool rewrite_status = true;/static bool rewrite_status = false;/' "$DST/md_force_probe.c"
           printf 'obj-m += md_force_probe.o\n' > "$DST/Makefile"
           touch "$KSRC/drivers/misc/Kconfig"
           if ! grep -q 'md_force_probe' "$KSRC/drivers/misc/Makefile"; then
@@ -106,3 +111,4 @@ jobs:
           name: md-probe-ko
           path: artifacts/md_force_probe.ko
           if-no-files-found: warn
+
