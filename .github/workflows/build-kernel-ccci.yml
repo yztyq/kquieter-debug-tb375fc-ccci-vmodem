@@ -84,15 +84,18 @@ jobs:
 
       - name: 编译内核 + vendor 模块
         run: |
-          set -e
+          set -euo pipefail
           cd Kernel-6.1.78
           chmod +x Kernel_build.sh
-          ./Kernel_build.sh 2>&1 | tail -n 250
+          # 让 Kernel_build.sh 内部的 tee 同时记录 stderr，并保留完整日志
+          sed -i 's#\./build/build\.sh >&1 |tee#./build/build.sh 2>\&1 |tee#' Kernel_build.sh || true
+          ./Kernel_build.sh 2>&1 | tee "$GITHUB_WORKSPACE/full_build.log" | tail -n 250
 
       - name: 校验 CCCI 模块符号（失败则阻断）
         run: |
           set -e
           KO=$(find Kernel-6.1.78/out -name 'ccci_util_lib.ko' | head -n1)
+          if [ -z "$KO" ]; then echo "CCCI_UTIL_LIB_KO_NOT_FOUND"; exit 1; fi
           echo "ko=$KO"
           modinfo "$KO" | grep -E '^(vermagic|depends):' || true
           if modprobe --dump-modversions "$KO" | grep -E 'dynamic_no_printk|debug_smp_processor_id|__might_sleep|__might_fault|preempt_count_add|preempt_count_sub'; then
@@ -140,3 +143,12 @@ jobs:
           path: artifacts/md_force_probe.ko
           if-no-files-found: warn
 
+      - name: 上传完整构建日志（失败也传）
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: full-build-log
+          path: |
+            full_build.log
+            Kernel-6.1.78/log/Build_log.txt
+          if-no-files-found: warn
